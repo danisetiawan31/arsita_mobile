@@ -1,6 +1,7 @@
 # Phase 4: QR attendance (core feature)
 
-Before you start: phases 1b and 3. Read `../Web/client_web/js/scan.js` for the behaviour only.
+Before you start: phases 1c and 3. Phase 1c built the scan screen, gate and submit check: keep them, and
+replace the simulated QR source and fake repository. Read `../Web/client_web/js/scan.js` for the behaviour only.
 
 - [ ] Add `mobile_scanner: 7.0.1` and the tested `geolocator` version (`../docs/compatibility.md`)
 - [ ] Camera and location permissions: ask when needed, explain, handle "denied" and "denied forever"

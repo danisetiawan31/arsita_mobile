@@ -23,6 +23,8 @@ No app-side check is final: a rooted phone or a modified APK can lie. The server
 | Only approximate location granted, location off, permission denied, no fresh fix | Block attendance, say how to fix it |
 | Developer Options or USB debugging on | Record and send to the server; do not block |
 
+**Changed in phase 1c:** a mocked fix now also blocks the whole app.
+
 "Block attendance" means check-in, check-out and location-bound SIMRS approval. The rest of the app
 stays usable. The rules live in one pure Dart class, so a switch (for example "block on Developer
 Options") is a one-line change, and can later come from the server.
@@ -44,19 +46,19 @@ a newer Android.
 
 ## Tasks
 
-- [ ] Add `geolocator: 14.0.2` (pinned, see `../docs/compatibility.md`)
-- [ ] Manifest: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`. No background location
-- [ ] `LocationService`: permission flow, service-off check, precise-accuracy check
+- [x] Add `geolocator: 14.0.2` (pinned, see `../docs/compatibility.md`)
+- [x] Manifest: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`. No background location
+- [x] `LocationService`: permission flow, service-off check, precise-accuracy check
       (`getLocationAccuracy`), and a **new** fix each time (never `getLastKnownPosition`)
-- [ ] Sample several fixes over a short window; reject if **any** is mocked
-- [ ] Reject a fix older than 30 seconds; give up after a time limit with a clear message
-- [ ] `DeviceSignalsService` returns, each nullable when unknown: `developerOptions`, `adbEnabled`
+- [x] Sample several fixes over a short window; reject if **any** is mocked
+- [x] Reject a fix older than 30 seconds; give up after a time limit with a clear message
+- [x] `DeviceSignalsService` returns, each nullable when unknown: `developerOptions`, `adbEnabled`
       (`Settings.Global`; on API 37+ report a "0" as unknown), `mockLocationSwitch`
       (`Settings.Secure.ALLOW_MOCK_LOCATION`, API 21-22 only), `sdkInt`
-- [ ] `CheckLocationUseCase` with a unit test for every row of the policy table and every failure
-- [ ] Indonesian messages that say what to switch off, without accusing the employee
-- [ ] Check screen: verdict, reason, accuracy and signals. Reachable in debug/demo builds only
-- [ ] Re-check when the app returns to the foreground
+- [x] `CheckLocationUseCase` with a unit test for every row of the policy table and every failure
+- [x] Indonesian messages that say what to switch off, without accusing the employee
+- [x] Check screen: verdict, reason, accuracy and signals. Reachable in debug/demo builds only
+- [x] Re-check when the app returns to the foreground
 
 ## Accept
 

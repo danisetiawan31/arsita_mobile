@@ -1,4 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../../config/dependencies.dart';
+import '../../../routing/routes.dart';
 
 /// Placeholder home screen for the Phase 1 skeleton.
 class HomeScreen extends StatelessWidget {
@@ -6,6 +12,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDemo = context.select<AppConfig, bool>(
+      (config) => config.useFakeRepositories,
+    );
+    final showLocationCheck = kDebugMode || isDemo;
+
     return Scaffold(
       appBar: AppBar(title: const Text('ARSITA')),
       body: SafeArea(
@@ -32,6 +43,22 @@ class HomeScreen extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodyMedium,
                   textAlign: TextAlign.center,
                 ),
+                if (isDemo) ...[
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: () => context.go(Routes.scan),
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Scan QR'),
+                  ),
+                ],
+                if (showLocationCheck) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => context.go(Routes.locationCheck),
+                    icon: const Icon(Icons.my_location_outlined),
+                    label: const Text('Uji Integritas Lokasi'),
+                  ),
+                ],
               ],
             ),
           ),

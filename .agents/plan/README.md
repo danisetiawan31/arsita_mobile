@@ -17,7 +17,8 @@
 | --- | --- | --- |
 | 0 | [Starter project](00-starter.md) | No |
 | 1 | [App foundation](01-foundation.md) | No |
-| 1b | [Location integrity (anti fake GPS)](01b-location-integrity.md) **next** | No |
+| 1b | [Location integrity (anti fake GPS)](01b-location-integrity.md) | No |
+| 1c | [Fake GPS gate and scan simulator](01c-gate-and-scan-simulator.md) **next** | No |
 | 2 | [API contract](02-api-contract.md) | Agreement with the Rust team |
 | 3 | [Sign-in](03-auth.md) | Fake first |
 | 4 | [QR attendance](04-attendance.md) | Fake first |

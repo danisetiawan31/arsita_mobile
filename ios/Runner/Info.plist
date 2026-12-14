@@ -41,6 +41,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>ARSITA memerlukan akses kamera untuk memindai kode QR presensi.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ARSITA memerlukan akses lokasi untuk memverifikasi lokasi saat melakukan presensi.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

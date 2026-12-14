@@ -1,10 +1,44 @@
 import 'package:arsita_mobile/app.dart';
+import 'package:arsita_mobile/config/app_foreground_notifier.dart';
 import 'package:arsita_mobile/config/dependencies.dart';
+import 'package:arsita_mobile/data/repositories/integrity/integrity_repository.dart';
+import 'package:arsita_mobile/data/repositories/location/location_repository.dart';
+import 'package:arsita_mobile/domain/use_cases/check_location_use_case.dart';
+import 'package:arsita_mobile/domain/use_cases/verify_integrity_use_case.dart';
 import 'package:arsita_mobile/ui/core/themes/app_theme.dart';
 import 'package:arsita_mobile/ui/home/widgets/home_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:provider/single_child_widget.dart';
+
+import '../testing/fakes/fake_location_repository.dart';
+
+List<SingleChildWidget> _testProviders({required bool useFakeRepositories}) {
+  return [
+    Provider<AppConfig>.value(
+      value: AppConfig(useFakeRepositories: useFakeRepositories),
+    ),
+    ChangeNotifierProvider<AppForegroundNotifier>(
+      create: (_) => AppForegroundNotifier(),
+    ),
+    ChangeNotifierProvider<IntegrityRepository>(
+      create: (_) => IntegrityRepository(),
+    ),
+    Provider<LocationRepository>(create: (_) => FakeLocationRepository()),
+    Provider<CheckLocationUseCase>(
+      create: (context) =>
+          CheckLocationUseCase(locationRepository: context.read()),
+    ),
+    Provider<VerifyIntegrityUseCase>(
+      create: (context) => VerifyIntegrityUseCase(
+        checkLocationUseCase: context.read(),
+        locationRepository: context.read(),
+        integrityRepository: context.read(),
+      ),
+    ),
+  ];
+}
 
 void main() {
   group('ArsitaApp', () {
@@ -13,7 +47,7 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MultiProvider(
-          providers: providersDevelopment,
+          providers: _testProviders(useFakeRepositories: true),
           child: const ArsitaApp(),
         ),
       );
@@ -37,7 +71,10 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        MultiProvider(providers: providersRemote, child: const ArsitaApp()),
+        MultiProvider(
+          providers: _testProviders(useFakeRepositories: false),
+          child: const ArsitaApp(),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -50,7 +87,7 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MultiProvider(
-          providers: providersDevelopment,
+          providers: _testProviders(useFakeRepositories: true),
           child: const ArsitaApp(key: ValueKey('app')),
         ),
       );
@@ -62,7 +99,7 @@ void main() {
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: providersRemote,
+          providers: _testProviders(useFakeRepositories: false),
           child: const ArsitaApp(key: ValueKey('app')),
         ),
       );

@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'config/app_foreground_notifier.dart';
 import 'config/dependencies.dart';
+import 'data/repositories/integrity/integrity_repository.dart';
+import 'domain/use_cases/verify_integrity_use_case.dart';
 import 'routing/router.dart';
 import 'ui/core/themes/app_theme.dart';
 import 'ui/core/widgets/demo_banner.dart';
@@ -22,16 +26,41 @@ class ArsitaApp extends StatefulWidget {
 class _ArsitaAppState extends State<ArsitaApp> {
   late final GoRouter _router;
   late final bool _ownsRouter;
+  late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
     _ownsRouter = widget.router == null;
-    _router = widget.router ?? createRouter();
+    final isDemo = context.read<AppConfig>().useFakeRepositories;
+    final integrityRepository = context.read<IntegrityRepository>();
+    _router =
+        widget.router ??
+        createRouter(
+          integrityRepository: integrityRepository,
+          enableDebugRoutes: kDebugMode || isDemo,
+          enableScanSimulator: isDemo,
+        );
+    _lifecycleListener = AppLifecycleListener(
+      onResume: _onAppResume,
+      onInactive: _onFocusLost,
+      onHide: _onFocusLost,
+      onPause: _onFocusLost,
+    );
+  }
+
+  void _onFocusLost() {
+    context.read<AppForegroundNotifier>().value = false;
+  }
+
+  void _onAppResume() {
+    context.read<AppForegroundNotifier>().value = true;
+    context.read<VerifyIntegrityUseCase>().checkOnResume();
   }
 
   @override
   void dispose() {
+    _lifecycleListener.dispose();
     if (_ownsRouter) {
       _router.dispose();
     }
