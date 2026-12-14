@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Runs the Flutter SDK this project is pinned to, without touching the one on PATH.
+# Override the locations with ARSITA_FLUTTER_HOME and ARSITA_JAVA_HOME.
+set -euo pipefail
+
+version=3.32.8
+home="${ARSITA_FLUTTER_HOME:-$HOME/develop/flutter-$version}"
+
+if [ ! -x "$home/bin/flutter" ]; then
+  echo "Flutter $version not found at $home." >&2
+  echo "Install: git clone -b $version https://github.com/flutter/flutter.git \"$home\"" >&2
+  exit 1
+fi
+
+# Gradle 8.12 does not run on very new JDKs, so prefer 17.
+jdk="${ARSITA_JAVA_HOME:-}"
+if [ -z "$jdk" ]; then
+  for candidate in /usr/lib/jvm/temurin-17-jdk /usr/lib/jvm/java-17-openjdk; do
+    if [ -d "$candidate" ]; then jdk="$candidate"; break; fi
+  done
+fi
+if [ -n "$jdk" ]; then export JAVA_HOME="$jdk"; fi
+
+exec "$home/bin/flutter" "$@"
