@@ -8,6 +8,8 @@ import 'package:arsita_mobile/config/dependencies.dart';
 import 'package:arsita_mobile/data/repositories/attendance/attendance_repository.dart';
 import 'package:arsita_mobile/data/repositories/integrity/integrity_repository.dart';
 import 'package:arsita_mobile/data/repositories/location/location_repository.dart';
+import 'package:arsita_mobile/data/repositories/profile/profile_repository.dart';
+import 'package:arsita_mobile/data/repositories/session/session_repository.dart';
 import 'package:arsita_mobile/data/services/qr_capture/qr_capture_service.dart';
 import 'package:arsita_mobile/data/services/qr_capture/simulated_qr_capture_service.dart';
 import 'package:arsita_mobile/domain/models/device_signals.dart';
@@ -22,6 +24,7 @@ import 'package:arsita_mobile/ui/location_gate/widgets/checking_screen.dart';
 import 'package:arsita_mobile/ui/location_gate/widgets/location_blocked_screen.dart';
 import 'package:arsita_mobile/ui/scan/widgets/mobile_scanner_preview.dart';
 import 'package:arsita_mobile/ui/scan/widgets/scan_screen.dart';
+import 'package:arsita_mobile/utils/wib_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +32,8 @@ import 'package:provider/provider.dart';
 
 import '../../../testing/fakes/fake_attendance_repository.dart';
 import '../../../testing/fakes/fake_location_repository.dart';
+import '../../../testing/fakes/fake_profile_repository.dart';
+import '../../../testing/fakes/fake_session_repository.dart';
 
 Widget _buildGateTestApp({
   required FakeLocationRepository locationRepository,
@@ -41,6 +46,13 @@ Widget _buildGateTestApp({
       ),
       ChangeNotifierProvider<AppForegroundNotifier>(
         create: (_) => AppForegroundNotifier(),
+      ),
+      ChangeNotifierProvider<ServerClock>(create: (_) => ServerClock()),
+      ChangeNotifierProvider<SessionRepository>(
+        create: (_) => FakeSessionRepository(),
+      ),
+      ChangeNotifierProvider<ProfileRepository>(
+        create: (_) => FakeProfileRepository(),
       ),
       ChangeNotifierProvider<IntegrityRepository>.value(
         value: integrityRepository,
@@ -62,8 +74,13 @@ Widget _buildGateTestApp({
             const SimulatedQrCaptureService(delay: Duration(seconds: 5)),
       ),
       Provider<QrScannerPreviewBuilder>.value(
-        value: (context, {required onPreviewRunning, required onCameraError}) =>
-            const ColoredBox(color: Colors.black),
+        value:
+            (
+              context, {
+              required onPreviewRunning,
+              required onCameraError,
+              onQrDetected,
+            }) => const ColoredBox(color: Colors.black),
       ),
       Provider<AttendanceRepository>(create: (_) => FakeAttendanceRepository()),
       Provider<SubmitAttendanceUseCase>(
@@ -154,8 +171,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
-      await tester.tap(find.text('Scan QR'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mulai Scan'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(ScanScreen), findsOneWidget);
 
       locationRepo.setSample(
@@ -296,6 +314,16 @@ void main() {
             ChangeNotifierProvider<AppForegroundNotifier>(
               create: (_) => AppForegroundNotifier(),
             ),
+            ChangeNotifierProvider<ServerClock>(create: (_) => ServerClock()),
+            ChangeNotifierProvider<SessionRepository>(
+              create: (_) => FakeSessionRepository(),
+            ),
+            ChangeNotifierProvider<ProfileRepository>(
+              create: (_) => FakeProfileRepository(),
+            ),
+            Provider<AttendanceRepository>(
+              create: (_) => FakeAttendanceRepository(),
+            ),
             ChangeNotifierProvider<IntegrityRepository>.value(
               value: integrityRepo,
             ),
@@ -352,7 +380,8 @@ void main() {
 
     final homeContext = tester.element(find.byType(HomeScreen));
     homeContext.go(Routes.scan);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(ScanScreen), findsOneWidget);
   });
 }

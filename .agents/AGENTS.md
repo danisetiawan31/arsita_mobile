@@ -3,8 +3,11 @@
 Employee attendance app for a hospital: the mobile counterpart of the web system in `../Web/`.
 
 ```
-Mobile app (this repo)  ->  REST API (Rust, in development by teammates)  ->  Web system (../Web/)
+Mobile app (this repo)  ->  REST API (Rust, by teammates)  ->  Web system (../Web/)
 ```
+
+- API: `docs/api-contract.md` (what exists) and `docs/api-requirements.md` (what is missing)
+- UI: `Design/README.md`, with `rules/ui-design.md`
 
 The app talks **only** to the Rust REST API. Never call the PHP system in `../Web/` or its database.
 `../Web/` is a read-only reference for how features behave; do not copy endpoints or code from it.

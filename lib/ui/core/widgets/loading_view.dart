@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../themes/app_colors.dart';
+
 /// Shared centered loading indicator with an optional Indonesian label.
 class LoadingView extends StatelessWidget {
   const LoadingView({super.key, this.message = 'Memuat...'});
@@ -14,13 +16,16 @@ class LoadingView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(),
+            const CircularProgressIndicator(color: AppColors.primary),
             if (message.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppColors.bodyInk,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ],

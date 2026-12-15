@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/themes/app_colors.dart';
+import '../../core/widgets/arsita_button.dart';
+import '../../core/widgets/arsita_card.dart';
 import '../../core/widgets/loading_view.dart';
 import '../view_models/location_gate_viewmodel.dart';
 
@@ -35,39 +38,50 @@ class _CheckingScreenState extends State<CheckingScreen> {
             builder: (context, _) {
               if (widget.viewModel.needsPermissionExplanation) {
                 return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.location_on_outlined,
-                            size: 56,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Izin Lokasi Diperlukan',
-                            style: Theme.of(context).textTheme.headlineSmall,
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'ARSITA memerlukan izin akses lokasi presisi untuk memverifikasi perangkat dan memastikan presensi dilakukan tanpa aplikasi lokasi tiruan.',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 24),
-                          FilledButton(
-                            onPressed: widget
-                                .viewModel
-                                .confirmPermissionExplanation
-                                .execute,
-                            child: const Text('Lanjutkan'),
-                          ),
-                        ],
+                      constraints: const BoxConstraints(maxWidth: 400),
+                      child: ArsitaCard(
+                        padding: const EdgeInsets.all(22),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 64,
+                              height: 64,
+                              decoration: const BoxDecoration(
+                                color: AppColors.softFill,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.location_on_outlined,
+                                size: 34,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Izin Lokasi Diperlukan',
+                              style: Theme.of(context).textTheme.headlineSmall,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'ARSITA memerlukan izin akses lokasi presisi untuk memverifikasi perangkat dan memastikan presensi dilakukan tanpa aplikasi lokasi tiruan.',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 22),
+                            ArsitaButton(
+                              label: 'Lanjutkan',
+                              onPressed: widget
+                                  .viewModel
+                                  .confirmPermissionExplanation
+                                  .execute,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

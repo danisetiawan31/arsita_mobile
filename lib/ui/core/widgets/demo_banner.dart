@@ -35,9 +35,13 @@ class DemoBanner extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: 8),
-                  Text(
-                    'Data simulasi aktif',
-                    style: TextStyle(color: Colors.black87, fontSize: 12),
+                  Flexible(
+                    child: Text(
+                      'Data simulasi aktif',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.black87, fontSize: 12),
+                    ),
                   ),
                 ],
               ),

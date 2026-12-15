@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../themes/app_colors.dart';
+
 /// Shared empty state view with an optional follow-up action.
 class EmptyView extends StatelessWidget {
   const EmptyView({
@@ -22,13 +24,13 @@ class EmptyView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: theme.colorScheme.onSurfaceVariant),
+            Icon(icon, size: 48, color: AppColors.mutedText),
             const SizedBox(height: 16),
             Text(
               message,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+                color: AppColors.mutedWarm,
               ),
             ),
             if (action != null) ...[const SizedBox(height: 16), action!],

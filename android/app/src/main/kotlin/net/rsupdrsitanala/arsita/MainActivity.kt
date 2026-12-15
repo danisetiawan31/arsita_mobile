@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "net.rsupdrsitanala.arsita/device_signals"
         private const val METHOD_GET_DEVICE_SIGNALS = "getDeviceSignals"
+        private const val METHOD_GET_ANDROID_ID = "getAndroidId"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -17,12 +18,20 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
-                if (call.method == METHOD_GET_DEVICE_SIGNALS) {
-                    result.success(readDeviceSignals())
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    METHOD_GET_DEVICE_SIGNALS -> result.success(readDeviceSignals())
+                    METHOD_GET_ANDROID_ID -> result.success(readAndroidId())
+                    else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun readAndroidId(): String? {
+        return try {
+            Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun readDeviceSignals(): Map<String, Any?> {

@@ -16,6 +16,10 @@ migrate_working_dir/
 
 # Secrets / environment
 .env*
+env/*.json
+!env/*.example.json
+# Raw API documents: server address and test PINs. Use .agents/docs/api-contract.md
+.agents/Rust-API-Documentation/
 
 # IntelliJ related
 *.iml

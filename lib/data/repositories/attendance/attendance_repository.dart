@@ -1,10 +1,16 @@
-import '../../../domain/models/location_fix.dart';
+import '../../../domain/models/attendance.dart';
 import '../../../utils/result.dart';
 
-/// Source of truth for submitting attendance scans.
+/// Source of truth for attendance status, history, and QR scan submission.
 abstract class AttendanceRepository {
-  Future<Result<String>> submitSimulatedPresence({
-    required String qrToken,
-    required LocationFix fix,
+  Future<Result<TodayScheduleStatus>> today();
+
+  Future<Result<List<AttendanceHistoryRecord>>> history({
+    required String from,
+    required String to,
+    int page = 1,
+    int perPage = 20,
   });
+
+  Future<Result<ScanResult>> submitScan(ScanSubmission submission);
 }

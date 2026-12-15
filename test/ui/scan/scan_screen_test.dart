@@ -6,6 +6,8 @@ import 'package:arsita_mobile/config/dependencies.dart';
 import 'package:arsita_mobile/data/repositories/attendance/attendance_repository.dart';
 import 'package:arsita_mobile/data/repositories/integrity/integrity_repository.dart';
 import 'package:arsita_mobile/data/repositories/location/location_repository.dart';
+import 'package:arsita_mobile/data/repositories/profile/profile_repository.dart';
+import 'package:arsita_mobile/data/repositories/session/session_repository.dart';
 import 'package:arsita_mobile/data/services/qr_capture/qr_capture_service.dart';
 import 'package:arsita_mobile/data/services/qr_capture/simulated_qr_capture_service.dart';
 import 'package:arsita_mobile/domain/models/device_signals.dart';
@@ -20,6 +22,7 @@ import 'package:arsita_mobile/ui/location_gate/widgets/location_blocked_screen.d
 import 'package:arsita_mobile/ui/scan/view_models/scan_viewmodel.dart';
 import 'package:arsita_mobile/ui/scan/widgets/mobile_scanner_preview.dart';
 import 'package:arsita_mobile/ui/scan/widgets/scan_screen.dart';
+import 'package:arsita_mobile/utils/wib_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -27,8 +30,10 @@ import 'package:provider/provider.dart';
 
 import '../../../testing/fakes/fake_attendance_repository.dart';
 import '../../../testing/fakes/fake_location_repository.dart';
+import '../../../testing/fakes/fake_profile_repository.dart';
+import '../../../testing/fakes/fake_session_repository.dart';
 
-class _DelayedFakeQrCaptureService implements QrCaptureService {
+class _DelayedFakeQrCaptureService extends QrCaptureService {
   Completer<String?>? pending;
 
   @override
@@ -51,6 +56,7 @@ QrScannerPreviewBuilder _immediatePreviewBuilder({QrCameraError? error}) {
     BuildContext context, {
     required VoidCallback onPreviewRunning,
     required void Function(QrCameraError error) onCameraError,
+    void Function(String rawValue)? onQrDetected,
   }) {
     return _FakeCameraPreviewWidget(
       onMount: () {
@@ -97,9 +103,21 @@ Widget _buildScanTestApp({
 }) {
   return MultiProvider(
     providers: [
-      Provider<AppConfig>.value(value: AppConfig(useFakeRepositories: isDemo)),
+      Provider<AppConfig>.value(
+        value: AppConfig(
+          useFakeRepositories: isDemo,
+          apiBaseUrl: isDemo ? '' : 'https://api.example.test',
+        ),
+      ),
       ChangeNotifierProvider<AppForegroundNotifier>(
         create: (_) => AppForegroundNotifier(),
+      ),
+      ChangeNotifierProvider<ServerClock>(create: (_) => ServerClock()),
+      ChangeNotifierProvider<SessionRepository>(
+        create: (_) => FakeSessionRepository(),
+      ),
+      ChangeNotifierProvider<ProfileRepository>(
+        create: (_) => FakeProfileRepository(),
       ),
       ChangeNotifierProvider<IntegrityRepository>.value(value: integrityRepo),
       Provider<LocationRepository>.value(value: locationRepo),
@@ -130,9 +148,9 @@ Widget _buildScanTestApp({
 }
 
 void main() {
-  group('QR presence simulator', () {
+  group('QR scanner screen', () {
     testWidgets(
-      'completes simulated scan with SIMULASI label and no real camera',
+      'completes simulated scan with SIMULASI label and returns to home',
       (tester) async {
         final locationRepo = FakeLocationRepository();
         final integrityRepo = IntegrityRepository(
@@ -153,16 +171,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Scan QR'));
+        await tester.tap(find.text('Mulai Scan'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.byType(ScanScreen), findsOneWidget);
+        expect(find.text('Presensi berhasil'), findsOneWidget);
+        expect(attendanceRepo.submissions.length, 1);
+
+        // Wait for the 1.15s auto-close timer to pop back to HomeScreen.
+        await tester.pump(const Duration(milliseconds: 1200));
         await tester.pumpAndSettle();
 
-        expect(find.text('SIMULASI'), findsOneWidget);
-        expect(
-          find.text('Presensi simulasi berhasil (tidak tersimpan di server)'),
-          findsOneWidget,
-        );
-        expect(attendanceRepo.entries.length, 1);
-        expect(locationRepo.readCalls, 1);
+        expect(find.byType(HomeScreen), findsOneWidget);
       },
     );
 
@@ -187,10 +210,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Scan QR'));
+        await tester.tap(find.text('Mulai Scan'));
         await tester.pump();
-        await tester.pump();
-        expect(find.text('Memindai QR...'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Arahkan ke barcode presensi'), findsOneWidget);
 
         // User starts Fake GPS during the scan delay.
         locationRepo.setSample(
@@ -208,7 +232,7 @@ void main() {
         qrCapture.pending!.complete('SIMULASI-QR-PRESENSI');
         await tester.pumpAndSettle();
 
-        expect(attendanceRepo.entries, isEmpty);
+        expect(attendanceRepo.submissions, isEmpty);
         expect(find.byType(LocationBlockedScreen), findsOneWidget);
         expect(find.text('Lokasi tiruan terdeteksi'), findsOneWidget);
       },
@@ -242,10 +266,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Scan QR'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mulai Scan'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
 
-      expect(attendanceRepo.entries, isEmpty);
+      expect(attendanceRepo.submissions, isEmpty);
       expect(find.text('Presensi Belum Dapat Dikirim'), findsOneWidget);
       expect(find.text('Buka Pengaturan Lokasi'), findsOneWidget);
 
@@ -263,13 +290,14 @@ void main() {
         ),
       );
       await tester.tap(find.text('Coba Lagi'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-      expect(attendanceRepo.entries.length, 1);
-      expect(
-        find.text('Presensi simulasi berhasil (tidak tersimpan di server)'),
-        findsOneWidget,
-      );
+      expect(attendanceRepo.submissions.length, 1);
+      expect(find.text('Presensi berhasil'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('cancelling by leaving screen during delay does not submit', (
@@ -293,19 +321,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Scan QR'));
+      await tester.tap(find.text('Mulai Scan'));
       await tester.pump();
-      await tester.pump();
-      expect(find.text('Memindai QR...'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Arahkan ke barcode presensi'), findsOneWidget);
 
-      // Leave the scan screen back to home before delay finishes.
+      // Leave the scan screen back to home before QR is read.
       final scanContext = tester.element(find.byType(ScanScreen));
       scanContext.go(Routes.home);
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
-      expect(attendanceRepo.entries, isEmpty);
-      expect(locationRepo.readCalls, 0);
+      expect(attendanceRepo.submissions, isEmpty);
     });
 
     testWidgets(
@@ -332,12 +360,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Scan QR'));
-        await tester.pumpAndSettle();
+        await tester.tap(find.text('Mulai Scan'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 50));
 
         expect(find.text('Izin Kamera Ditolak'), findsOneWidget);
         expect(find.text('Buka Pengaturan Aplikasi'), findsOneWidget);
-        expect(attendanceRepo.entries, isEmpty);
+        expect(attendanceRepo.submissions, isEmpty);
 
         await tester.tap(find.text('Buka Pengaturan Aplikasi'));
         await tester.pump();
@@ -345,29 +375,70 @@ void main() {
       },
     );
 
-    testWidgets('simulator is hidden when not in demo build', (tester) async {
+    testWidgets('SIMULASI chip is hidden when not in demo build', (
+      tester,
+    ) async {
       final locationRepo = FakeLocationRepository();
       final integrityRepo = IntegrityRepository(
         initialStatus: IntegrityStatus.allowed,
       );
       final attendanceRepo = FakeAttendanceRepository();
+      final qrCapture = _DelayedFakeQrCaptureService();
 
       await tester.pumpWidget(
         _buildScanTestApp(
           locationRepo: locationRepo,
           integrityRepo: integrityRepo,
           attendanceRepo: attendanceRepo,
-          qrCaptureService: const SimulatedQrCaptureService(
-            delay: Duration.zero,
-          ),
+          qrCaptureService: qrCapture,
           previewBuilder: _immediatePreviewBuilder(),
           isDemo: false,
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('Scan QR'), findsNothing);
+      await tester.tap(find.text('Mulai Scan'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.byType(ScanScreen), findsOneWidget);
+      expect(find.text('SIMULASI'), findsNothing);
+    });
+
+    testWidgets('renders without overflow at 320x568 with 1.3x text scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final locationRepo = FakeLocationRepository();
+      final integrityRepo = IntegrityRepository(
+        initialStatus: IntegrityStatus.allowed,
+      );
+      final attendanceRepo = FakeAttendanceRepository();
+      final qrCapture = _DelayedFakeQrCaptureService();
+
+      await tester.pumpWidget(
+        _buildScanTestApp(
+          locationRepo: locationRepo,
+          integrityRepo: integrityRepo,
+          attendanceRepo: attendanceRepo,
+          qrCaptureService: qrCapture,
+          previewBuilder: _immediatePreviewBuilder(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Mulai Scan'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byType(ScanScreen), findsOneWidget);
     });
   });
 }

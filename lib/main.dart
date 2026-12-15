@@ -1,6 +1,10 @@
-import 'main_development.dart' as development;
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-/// Default entry point. Launches development configuration until release wiring.
+import 'app.dart';
+import 'config/dependencies.dart';
+
+/// Production/remote entry point using remote API providers.
 void main() {
-  development.main();
+  runApp(MultiProvider(providers: providersRemote, child: const ArsitaApp()));
 }

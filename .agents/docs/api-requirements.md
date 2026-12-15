@@ -1,35 +1,30 @@
-# What the app needs from the REST API
+# Gaps and questions for the Rust team
 
-A checklist for the meeting with the backend developers. Nothing here is decided yet.
+The API now exists (`api-contract.md`). This is what the design needs and the API does not yet give.
+Until an item is answered, the app uses the "Meanwhile" behaviour. **Do not invent endpoints.**
 
-## Basics
-- OpenAPI file, staging URL, test accounts
-- HTTPS with a certificate chain trusted by Android 5.0 (test it on a real device or emulator)
-- Real HTTP status codes plus a stable error `code` and a message in Indonesian
-- Times as ISO 8601 with offset; pagination for long lists
-- Versioned paths (`/v1`): installed apps update slowly
+## Missing features
 
-## Security
-- Sign-in method; rate limiting and lock-out for PIN attempts
-- Expiring tokens, refresh, revocation
-- Device binding: what identifies a device, and how an admin resets it (including web users who move
-  to the app, and reinstalls)
+| Design feature | Missing from the API | Meanwhile |
+| --- | --- | --- |
+| Profile photo (header, edit) | get, upload, delete photo | Person icon |
+| Edit profile and SIP | update profile | Read-only profile from `/v1/me` |
+| Reset PIN | change PIN | "Hubungi SDM" dialog |
+| Akses SIMRS (doctors) | all of it | Hidden |
+| Slip gaji | 501 until payroll is defined | Month and PIN entry, then "belum tersedia" |
+| National holidays | holiday list | Not shown. The app does not call third-party holiday APIs |
 
-## Attendance
-- QR content stays opaque to the app
-- Location fields expected, how mocked or poor fixes are judged, what gets an account blocked
-- Safe handling of a repeated submit (idempotency key)
+## Questions
 
-## Anti fake GPS (the server has the final say)
-- Accept and store per attempt: latitude, longitude, accuracy, fix time, `isMocked`,
-  `developerOptions`, `adbEnabled`, `mockLocationSwitch` (each may be unknown), Android version, app
-  version, device ID
-- An endpoint to report attempts the app itself rejected, so they can be reviewed
-- Check the geofence, single-use short-lived QR, impossible travel speed and repeated identical
-  coordinates on the server; compare against server time
-- Flag for review by default; say who reviews, and how an employee appeals a wrong flag
-- Tell employees what location and device data is stored, and for how long
-
-## Features to cover (parity with the web app)
-Sign-in, change PIN, QR check-in/out, today's status, history, monthly schedule, leave requests,
-profile and photo, payslip, doctor access to SIMRS by QR.
+1. What are the values of history `type`, and of `provider`? Which shift name is each `shift` number?
+2. Should an `auto_closed` check-out count as a missing check-out?
+3. Is "late" 1–240 minutes after shift start (the web rule)? Can the server return it, so the app does
+   not calculate it?
+4. When the app detects a fake GPS it does not submit. Should it send `is_mock: true` anyway so the
+   server records it, or is there an endpoint for reports?
+5. Can the app send `developerOptions`, `adbEnabled`, Android version and app version for review?
+6. Employees already using the web: are they device-bound already? How does SDM reset a binding after a
+   new phone or a factory reset?
+7. How do we get a valid QR to test with (QR screen or generator for the test database)?
+8. Production: HTTPS URL, with a certificate chain that Android 5.0 trusts. The test server is plain HTTP.
+9. May `api-contract.md` be published in a public repository?

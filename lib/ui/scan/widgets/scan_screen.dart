@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import '../../../config/app_foreground_notifier.dart';
+import '../../../config/dependencies.dart';
 import '../../../domain/models/location_verdict.dart';
-import '../../../routing/routes.dart';
-import '../../core/widgets/loading_view.dart';
+import '../../core/themes/app_colors.dart';
+import '../../core/widgets/arsita_button.dart';
 import '../view_models/scan_viewmodel.dart';
 import 'mobile_scanner_preview.dart';
 
-/// Simulated QR attendance scan screen (demo builds only).
+/// Full-screen QR attendance scanner matching `.agents/Design/02-beranda/camera-scanner.md`.
 class ScanScreen extends StatefulWidget {
   const ScanScreen({
     super.key,
@@ -26,10 +30,15 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
+  bool _popped = false;
+  bool _playedFeedback = false;
+
   @override
   void initState() {
     super.initState();
     widget.foregroundNotifier?.addListener(_onForegroundChanged);
+    widget.viewModel.addListener(_onVmChanged);
+    widget.viewModel.startWarmUp();
   }
 
   void _onForegroundChanged() {
@@ -38,175 +47,520 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
+  void _onVmChanged() {
+    if (!mounted) return;
+    final vm = widget.viewModel;
+
+    if (vm.phase == ScanPhase.recognized && !_playedFeedback) {
+      _playedFeedback = true;
+      HapticFeedback.mediumImpact();
+    } else if (vm.phase == ScanPhase.success) {
+      SystemSound.play(SystemSoundType.click);
+      HapticFeedback.mediumImpact();
+    } else if (vm.phase == ScanPhase.initializingCamera) {
+      _playedFeedback = false;
+    }
+
+    final pending = vm.pendingReturnOutcome;
+    if (pending != null && !_popped) {
+      _popped = true;
+      if (context.canPop()) {
+        context.pop(pending);
+      }
+    }
+  }
+
+  void _closeCancelled() {
+    if (_popped) return;
+    _popped = true;
+    widget.viewModel.cancelOnFocusLost();
+    if (context.canPop()) {
+      context.pop(const ScanScreenOutcome(kind: ScanReturnKind.stopped));
+    }
+  }
+
   @override
   void dispose() {
     widget.foregroundNotifier?.removeListener(_onForegroundChanged);
+    widget.viewModel.removeListener(_onVmChanged);
     widget.viewModel.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Scan QR'),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 12),
-            child: Chip(
-              label: Text(
-                'SIMULASI',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-              ),
-            ),
+    final isDemo = context.select<AppConfig, bool>(
+      (config) => config.useFakeRepositories,
+    );
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _closeCancelled();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.scannerSurface,
+        body: SafeArea(
+          child: ListenableBuilder(
+            listenable: widget.viewModel,
+            builder: (context, _) {
+              final vm = widget.viewModel;
+              switch (vm.phase) {
+                case ScanPhase.initializingCamera:
+                case ScanPhase.scanning:
+                  return _CameraScanView(
+                    key: ValueKey('camera-${vm.previewGeneration}'),
+                    isDemo: isDemo,
+                    isScanning: vm.phase == ScanPhase.scanning,
+                    previewBuilder: widget.previewBuilder,
+                    onPreviewRunning: vm.onPreviewRunning,
+                    onCameraError: vm.onCameraError,
+                    onQrDetected: vm.onQrDetected,
+                    onClose: _closeCancelled,
+                  );
+                case ScanPhase.recognized:
+                case ScanPhase.submittingLocation:
+                  return _ScannerFeedbackOverlay(
+                    icon: const FaIcon(
+                      FontAwesomeIcons.paperPlane,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                    title: vm.feedbackTitle ?? 'Mengirim presensi...',
+                    message:
+                        vm.feedbackMessage ??
+                        'Mohon tunggu, data sedang diproses',
+                    showProgress: true,
+                    accentColor: AppColors.accentEnd,
+                  );
+                case ScanPhase.success:
+                  return _ScannerFeedbackOverlay(
+                    icon: const Icon(
+                      Icons.check_circle_outline,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    title: vm.feedbackTitle ?? 'Presensi berhasil',
+                    message: vm.feedbackMessage ?? '',
+                    accentColor: AppColors.successEnd,
+                  );
+                case ScanPhase.autoReopening:
+                case ScanPhase.stoppedError:
+                  return _ScannerFeedbackOverlay(
+                    icon: const Icon(
+                      Icons.error_outline,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    title: vm.feedbackTitle ?? 'Presensi gagal',
+                    message: vm.feedbackMessage ?? '',
+                    accentColor: AppColors.destructiveEnd,
+                    actionLabel: 'Kembali',
+                    onAction: _closeCancelled,
+                  );
+                case ScanPhase.canRescan:
+                  return _ScannerFeedbackOverlay(
+                    icon: const Icon(
+                      Icons.qr_code_2,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    title: vm.feedbackTitle ?? 'QR Tidak Sah',
+                    message: vm.feedbackMessage ?? 'QR bukan kode ARSITA.',
+                    accentColor: AppColors.warningEnd,
+                    actionLabel: 'Pindai Ulang',
+                    onAction: vm.restartScan,
+                    secondaryLabel: 'Kembali',
+                    onSecondary: _closeCancelled,
+                  );
+                case ScanPhase.locationIssue:
+                  return _LocationIssueView(
+                    viewModel: vm,
+                    onBack: _closeCancelled,
+                  );
+                case ScanPhase.cameraDenied:
+                  return _ScannerFeedbackOverlay(
+                    icon: const Icon(
+                      Icons.no_photography_outlined,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    title: 'Izin Kamera Ditolak',
+                    message:
+                        'Kamera ditolak atau tidak tersedia. Aktifkan izin kamera di Pengaturan.',
+                    accentColor: AppColors.destructiveEnd,
+                    actionLabel: 'Buka Pengaturan Aplikasi',
+                    onAction: vm.openAppSettings.execute,
+                    secondaryLabel: 'Coba Lagi',
+                    onSecondary: vm.restartScan,
+                  );
+                case ScanPhase.cameraUnavailable:
+                  return _ScannerFeedbackOverlay(
+                    icon: const Icon(
+                      Icons.videocam_off_outlined,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    title: 'Kamera Tidak Tersedia',
+                    message:
+                        'Kamera ditolak atau tidak tersedia. Pastikan tidak dipakai aplikasi lain.',
+                    accentColor: AppColors.destructiveEnd,
+                    actionLabel: 'Coba Lagi',
+                    onAction: vm.restartScan,
+                    secondaryLabel: 'Kembali',
+                    onSecondary: _closeCancelled,
+                  );
+                case ScanPhase.cancelled:
+                  return _ScannerFeedbackOverlay(
+                    icon: const Icon(
+                      Icons.pause_circle_outline,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    title: 'Pemindaian Dibatalkan',
+                    message:
+                        'Pemindaian dihentikan sebelum QR selesai diproses.',
+                    accentColor: AppColors.mutedText,
+                    actionLabel: 'Pindai Ulang',
+                    onAction: vm.restartScan,
+                    secondaryLabel: 'Kembali',
+                    onSecondary: _closeCancelled,
+                  );
+              }
+            },
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: widget.viewModel,
-          builder: (context, _) {
-            final vm = widget.viewModel;
-            switch (vm.phase) {
-              case ScanPhase.initializingCamera:
-              case ScanPhase.scanning:
-                return _CameraScanView(
-                  key: ValueKey('camera-${vm.previewGeneration}'),
-                  isScanning: vm.phase == ScanPhase.scanning,
-                  previewBuilder: widget.previewBuilder,
-                  onPreviewRunning: vm.onPreviewRunning,
-                  onCameraError: vm.onCameraError,
-                );
-              case ScanPhase.recognized:
-                return const LoadingView(message: 'QR dikenali');
-              case ScanPhase.submittingLocation:
-                return const LoadingView(message: 'Memeriksa lokasi...');
-              case ScanPhase.success:
-                return _ScanResultCard(
-                  icon: Icons.check_circle_outline,
-                  title: 'Simulasi Berhasil',
-                  message:
-                      vm.successMessage ??
-                      'Presensi simulasi berhasil (tidak tersimpan di server)',
-                  isError: false,
-                  primaryActionLabel: 'Kembali ke beranda',
-                  onPrimaryAction: () => context.go(Routes.home),
-                );
-              case ScanPhase.locationIssue:
-                return _LocationIssueView(viewModel: vm);
-              case ScanPhase.cameraDenied:
-                return _ScanResultCard(
-                  icon: Icons.no_photography_outlined,
-                  title: 'Izin Kamera Ditolak',
-                  message:
-                      'Izin kamera diperlukan untuk membuka pemindai QR. Buka Pengaturan aplikasi lalu aktifkan izin Kamera.',
-                  isError: true,
-                  primaryActionLabel: 'Buka Pengaturan Aplikasi',
-                  onPrimaryAction: vm.openAppSettings.execute,
-                  secondaryActionLabel: 'Coba Lagi',
-                  onSecondaryAction: vm.restartScan,
-                );
-              case ScanPhase.cameraUnavailable:
-                return _ScanResultCard(
-                  icon: Icons.videocam_off_outlined,
-                  title: 'Kamera Tidak Tersedia',
-                  message:
-                      'Kamera perangkat tidak dapat dibuka saat ini. Pastikan tidak ada aplikasi lain yang menggunakan kamera atau periksa izin aplikasi.',
-                  isError: true,
-                  primaryActionLabel: 'Buka Pengaturan Aplikasi',
-                  onPrimaryAction: vm.openAppSettings.execute,
-                  secondaryActionLabel: 'Coba Lagi',
-                  onSecondaryAction: vm.restartScan,
-                );
-              case ScanPhase.cancelled:
-                return _ScanResultCard(
-                  icon: Icons.pause_circle_outline,
-                  title: 'Pemindaian Dibatalkan',
-                  message:
-                      'Pemindaian dihentikan karena layar kehilangan fokus sebelum QR dikenali.',
-                  isError: false,
-                  primaryActionLabel: 'Pindai Ulang',
-                  onPrimaryAction: vm.restartScan,
-                );
-            }
-          },
         ),
       ),
     );
   }
 }
 
-class _CameraScanView extends StatelessWidget {
+class _CameraScanView extends StatefulWidget {
   const _CameraScanView({
     super.key,
+    required this.isDemo,
     required this.isScanning,
     required this.previewBuilder,
     required this.onPreviewRunning,
     required this.onCameraError,
+    required this.onQrDetected,
+    required this.onClose,
   });
 
+  final bool isDemo;
   final bool isScanning;
   final QrScannerPreviewBuilder previewBuilder;
   final VoidCallback onPreviewRunning;
   final void Function(QrCameraError error) onCameraError;
+  final void Function(String rawValue) onQrDetected;
+  final VoidCallback onClose;
+
+  @override
+  State<_CameraScanView> createState() => _CameraScanViewState();
+}
+
+class _CameraScanViewState extends State<_CameraScanView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _laserController;
+
+  @override
+  void initState() {
+    super.initState();
+    _laserController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      if (_laserController.isAnimating) {
+        _laserController.stop();
+      }
+    } else if (!_laserController.isAnimating) {
+      _laserController.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _laserController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (disableAnimations && _laserController.isAnimating) {
+      _laserController.stop();
+    }
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        previewBuilder(
+        widget.previewBuilder(
           context,
-          onPreviewRunning: onPreviewRunning,
-          onCameraError: onCameraError,
+          onPreviewRunning: widget.onPreviewRunning,
+          onCameraError: widget.onCameraError,
+          onQrDetected: widget.onQrDetected,
         ),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: Container(
-            width: double.infinity,
-            margin: const EdgeInsets.all(16),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'SIMULASI PEMINDAIAN QR',
-                  style: TextStyle(
-                    color: Colors.amber,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    letterSpacing: 1.0,
-                  ),
+        IgnorePointer(
+          child: ColoredBox(color: Colors.black.withValues(alpha: 0.28)),
+        ),
+        LayoutBuilder(
+          builder: (context, viewport) {
+            final frameSize =
+                ((viewport.maxWidth - 64) < (viewport.maxHeight * 0.34)
+                        ? (viewport.maxWidth - 64)
+                        : (viewport.maxHeight * 0.34))
+                    .clamp(130.0, 283.0);
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (viewport.maxHeight - 32).clamp(0.0, 2000.0),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  isScanning ? 'Memindai QR...' : 'Menyiapkan kamera...',
-                  style: const TextStyle(color: Colors.white, fontSize: 16),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.scannerCard,
+                        borderRadius: BorderRadius.circular(17),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              gradient: AppColors.primaryGradient,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.qr_code_scanner,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.isScanning
+                                      ? 'Arahkan ke barcode presensi'
+                                      : 'Menyiapkan kamera...',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Posisikan barcode di dalam bingkai',
+                                  style: TextStyle(
+                                    color: AppColors.softFill,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (widget.isDemo) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningEnd,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                'SIMULASI',
+                                style: TextStyle(
+                                  color: Colors.black87,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: _ScanFrameBox(
+                        size: frameSize,
+                        laserAnimation: disableAnimations
+                            ? null
+                            : _laserController,
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ArsitaButton(
+                          label: 'Kembali',
+                          icon: const Icon(Icons.arrow_back),
+                          flatColor: AppColors.scannerCard,
+                          borderRadius: 999,
+                          onPressed: widget.onClose,
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.scannerCard,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'Pastikan barcode terlihat jelas dan tidak terpotong',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.softFill,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ],
     );
   }
 }
 
+class _ScanFrameBox extends StatelessWidget {
+  const _ScanFrameBox({required this.size, this.laserAnimation});
+
+  final double size;
+  final Animation<double>? laserAnimation;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _CornerBracketsPainter(),
+        child: laserAnimation == null
+            ? const Center(child: _LaserLine())
+            : AnimatedBuilder(
+                animation: laserAnimation!,
+                builder: (context, _) {
+                  return Align(
+                    alignment: Alignment(
+                      0,
+                      (laserAnimation!.value * 1.7) - 0.85,
+                    ),
+                    child: const _LaserLine(),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+class _LaserLine extends StatelessWidget {
+  const _LaserLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      height: 2,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        boxShadow: [BoxShadow(color: Colors.white, blurRadius: 8)],
+      ),
+    );
+  }
+}
+
+class _CornerBracketsPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cornerLen = 40.0;
+    const radius = 22.0;
+    final paint = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    final path = Path()
+      // Top-left
+      ..moveTo(0, cornerLen)
+      ..lineTo(0, radius)
+      ..quadraticBezierTo(0, 0, radius, 0)
+      ..lineTo(cornerLen, 0)
+      // Top-right
+      ..moveTo(size.width - cornerLen, 0)
+      ..lineTo(size.width - radius, 0)
+      ..quadraticBezierTo(size.width, 0, size.width, radius)
+      ..lineTo(size.width, cornerLen)
+      // Bottom-left
+      ..moveTo(0, size.height - cornerLen)
+      ..lineTo(0, size.height - radius)
+      ..quadraticBezierTo(0, size.height, radius, size.height)
+      ..lineTo(cornerLen, size.height)
+      // Bottom-right
+      ..moveTo(size.width - cornerLen, size.height)
+      ..lineTo(size.width - radius, size.height)
+      ..quadraticBezierTo(
+        size.width,
+        size.height,
+        size.width,
+        size.height - radius,
+      )
+      ..lineTo(size.width, size.height - cornerLen);
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _LocationIssueView extends StatelessWidget {
-  const _LocationIssueView({required this.viewModel});
+  const _LocationIssueView({required this.viewModel, required this.onBack});
 
   final ScanViewModel viewModel;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
     final rejection = viewModel.rejection;
     final message = rejection != null
         ? '${rejection.message}\n\n${rejection.guidance}'
-        : (viewModel.submitErrorMessage ?? 'Lokasi belum dapat diverifikasi.');
+        : (viewModel.feedbackMessage ?? 'Lokasi belum dapat diverifikasi.');
 
     String? settingsLabel;
     VoidCallback? settingsAction;
@@ -229,84 +583,130 @@ class _LocationIssueView extends StatelessWidget {
       }
     }
 
-    return _ScanResultCard(
-      icon: Icons.location_off_outlined,
+    return _ScannerFeedbackOverlay(
+      icon: const Icon(
+        Icons.location_off_outlined,
+        color: Colors.white,
+        size: 26,
+      ),
       title: 'Presensi Belum Dapat Dikirim',
       message: message,
-      isError: true,
-      primaryActionLabel: 'Coba Lagi',
-      onPrimaryAction: viewModel.retrySubmit,
-      secondaryActionLabel: settingsLabel,
-      onSecondaryAction: settingsAction,
+      accentColor: AppColors.warningEnd,
+      actionLabel: 'Coba Lagi',
+      onAction: viewModel.retrySubmit,
+      secondaryLabel: settingsLabel ?? 'Kembali',
+      onSecondary: settingsAction ?? onBack,
     );
   }
 }
 
-class _ScanResultCard extends StatelessWidget {
-  const _ScanResultCard({
+class _ScannerFeedbackOverlay extends StatelessWidget {
+  const _ScannerFeedbackOverlay({
     required this.icon,
     required this.title,
     required this.message,
-    required this.isError,
-    required this.primaryActionLabel,
-    required this.onPrimaryAction,
-    this.secondaryActionLabel,
-    this.onSecondaryAction,
+    required this.accentColor,
+    this.showProgress = false,
+    this.actionLabel,
+    this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String title;
   final String message;
-  final bool isError;
-  final String primaryActionLabel;
-  final VoidCallback onPrimaryAction;
-  final String? secondaryActionLabel;
-  final VoidCallback? onSecondaryAction;
+  final Color accentColor;
+  final bool showProgress;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final accent = isError ? colors.error : colors.primary;
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 56, color: accent),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: accent,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
+    return ColoredBox(
+      color: AppColors.scannerSurface,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppColors.scannerFeedbackCard,
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(color: accentColor.withValues(alpha: 0.45)),
               ),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                style: theme.textTheme.bodyMedium,
-                textAlign: TextAlign.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Center(child: icon),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            if (message.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                message,
+                                style: const TextStyle(
+                                  color: AppColors.softFill,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (showProgress) ...[
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        minHeight: 5,
+                        backgroundColor: Colors.white.withValues(alpha: 0.15),
+                        valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                      ),
+                    ),
+                  ],
+                  if (actionLabel != null && onAction != null) ...[
+                    const SizedBox(height: 16),
+                    ArsitaButton(label: actionLabel!, onPressed: onAction),
+                  ],
+                  if (secondaryLabel != null && onSecondary != null) ...[
+                    const SizedBox(height: 10),
+                    ArsitaButton(
+                      label: secondaryLabel!,
+                      variant: ArsitaButtonVariant.dismissSoft,
+                      onPressed: onSecondary,
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: onPrimaryAction,
-                child: Text(primaryActionLabel),
-              ),
-              if (secondaryActionLabel != null &&
-                  onSecondaryAction != null) ...[
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: onSecondaryAction,
-                  child: Text(secondaryActionLabel!),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),

@@ -6,4 +6,7 @@ abstract class QrCaptureService {
   Future<String?> captureAfterPreviewStarted({
     required Future<void> cancelSignal,
   });
+
+  /// Notifies the service when the camera preview detects a non-empty barcode.
+  void onBarcodeDetected(String rawValue) {}
 }

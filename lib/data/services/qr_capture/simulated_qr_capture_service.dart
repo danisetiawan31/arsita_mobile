@@ -13,6 +13,9 @@ class SimulatedQrCaptureService implements QrCaptureService {
   final String simulatedToken;
 
   @override
+  void onBarcodeDetected(String rawValue) {}
+
+  @override
   Future<String?> captureAfterPreviewStarted({
     required Future<void> cancelSignal,
   }) async {
